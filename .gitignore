@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+*.log
+.vscode
+.idea
+*.exe
+*.bak
+*.swp
+.DS_Store

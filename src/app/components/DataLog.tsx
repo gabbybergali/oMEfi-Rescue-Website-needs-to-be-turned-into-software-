@@ -1,0 +1,193 @@
+import React from "react";
+import { Alert, getFullName, isPriorityAlert } from "../data/alerts";
+import { FileText, Search, Download, Filter, ArrowUpDown, MapPin, Clock, User, Activity } from "lucide-react";
+import { motion } from "motion/react";
+
+interface DataLogProps {
+  alerts: Alert[];
+}
+
+export const DataLog: React.FC<DataLogProps> = ({ alerts }) => {
+  const [searchTerm, setSearchTerm] = React.useState("");
+
+  const filteredAlerts = alerts.filter((alert) => {
+    const fullName = getFullName(alert);
+    return (
+      fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      alert.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      alert.medicalStatus.toLowerCase().includes(searchTerm.toLowerCase())
+    );
+  });
+
+  const formatDate = (date: Date) => {
+    return date.toLocaleString("en-PH", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    });
+  };
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, ease: "easeOut" }}
+      className="flex-1 flex flex-col gap-4 h-full min-w-0"
+    >
+      {/* Header section */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center">
+            <FileText size={20} className="text-blue-600" />
+          </div>
+          <div>
+            <h1 className="font-bold text-[#1F2937] text-xl leading-tight">Distress Signal Data Log</h1>
+            <p className="text-xs text-slate-500">Historical records of all emergency signals received</p>
+          </div>
+          <span className="ml-2 text-[11px] bg-blue-100 text-blue-700 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+            {alerts.length} Records
+          </span>
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-slate-600 text-sm font-semibold hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm">
+            <Download size={14} />
+            Export Data
+          </button>
+        </div>
+      </div>
+
+      {/* Search and Filters */}
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex flex-wrap gap-4 items-center">
+        <div className="relative flex-1 min-w-[300px]">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search logs by name, device ID, or status..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-sm text-[#1F2937] outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition-all"
+          />
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <button className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 text-sm font-medium hover:border-blue-300 transition-all">
+            <Filter size={14} />
+            Filter
+          </button>
+          <button className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-600 text-sm font-medium hover:border-blue-300 transition-all">
+            <ArrowUpDown size={14} />
+            Sort
+          </button>
+        </div>
+      </div>
+
+      {/* Data Table */}
+      <div className="flex-1 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col">
+        <div className="overflow-x-auto flex-1">
+          <table className="w-full text-left border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-slate-50/80 backdrop-blur-md border-b border-slate-100">
+                <th className="px-6 py-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest">Timestamp</th>
+                <th className="px-6 py-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest">Device ID</th>
+                <th className="px-6 py-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest">Victim Information</th>
+                <th className="px-6 py-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest">Medical Status</th>
+                <th className="px-6 py-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest">Location</th>
+                <th className="px-6 py-4 text-[11px] font-bold text-slate-400 uppercase tracking-widest">Response Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {filteredAlerts.length > 0 ? (
+                filteredAlerts.map((alert, index) => (
+                  <motion.tr 
+                    key={alert.uid} 
+                    initial={{ opacity: 0, x: -5 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: index * 0.03 }}
+                    className="hover:bg-blue-50/30 transition-colors group cursor-default"
+                  >
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-2 text-slate-600 text-[13px]">
+                        <Clock size={14} className="text-slate-400" />
+                        {formatDate(alert.timestamp)}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold font-mono border border-slate-200 group-hover:bg-blue-100 group-hover:text-blue-700 group-hover:border-blue-200 transition-colors">
+                        {alert.id}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex flex-col">
+                        <span className="font-bold text-slate-800 text-[14px]">{getFullName(alert)}</span>
+                        <span className="text-[12px] text-slate-500 font-medium">{alert.age} yrs • {alert.sex === "M" ? "Male" : "Female"}</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      {isPriorityAlert(alert.medicalStatus) ? (
+                        <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider shadow-sm ${
+                          alert.medicalStatus === "Senior" 
+                            ? "bg-amber-50 text-amber-600 border border-amber-100" 
+                            : "bg-purple-50 text-purple-600 border border-purple-100"
+                        }`}>
+                          {alert.medicalStatus === "Senior" ? "Senior Citizen" : "PWD"}
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-50 text-slate-400 text-[11px] font-bold uppercase tracking-wider border border-slate-100">
+                          Standard
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-1.5 text-slate-700">
+                          <MapPin size={14} className="text-blue-500 shrink-0" />
+                          <span className="text-[13px] font-semibold leading-tight">{alert.address || "Resolving Location..."}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-400 ml-5">{alert.latitude.toFixed(5)}, {alert.longitude.toFixed(5)}</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-right">
+                      <div className="flex justify-start">
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                          alert.status === "Active" 
+                            ? "bg-red-50 text-red-600 border border-red-100" 
+                            : alert.status === "Responding"
+                            ? "bg-yellow-50 text-yellow-700 border border-yellow-100"
+                            : "bg-green-50 text-green-700 border border-green-100"
+                        }`}>
+                          <span className={`w-2 h-2 rounded-full ${
+                            alert.status === "Active" 
+                              ? "bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.5)]" 
+                              : alert.status === "Responding"
+                              ? "bg-yellow-500"
+                              : "bg-green-500"
+                          }`} />
+                          {alert.status}
+                        </span>
+                      </div>
+                    </td>
+                  </motion.tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={6} className="px-6 py-20 text-center text-slate-400">
+                    <div className="bg-slate-50 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-slate-100">
+                      <Activity size={32} className="opacity-20" />
+                    </div>
+                    <p className="text-lg font-bold text-slate-600">No signals found</p>
+                    <p className="text-sm font-medium">Try adjusting your search or filter</p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
