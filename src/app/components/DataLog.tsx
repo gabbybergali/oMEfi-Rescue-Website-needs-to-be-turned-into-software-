@@ -1,21 +1,39 @@
-import React from "react";
-import { Alert, getFullName, isPriorityAlert } from "../data/alerts";
+import { Alert, HistoryRecord, getFullName, isPriorityAlert } from "../data/alerts";
 import { FileText, Search, Download, Filter, ArrowUpDown, MapPin, Clock, User, Activity } from "lucide-react";
-import { motion } from "motion/react";
+import React from "react";
 
 interface DataLogProps {
   alerts: Alert[];
+  history: HistoryRecord[];
 }
 
-export const DataLog: React.FC<DataLogProps> = ({ alerts }) => {
+export const DataLog: React.FC<DataLogProps> = ({ alerts = [], history = [] }) => {
   const [searchTerm, setSearchTerm] = React.useState("");
 
-  const filteredAlerts = alerts.filter((alert) => {
-    const fullName = getFullName(alert);
+  // Map history to display format
+  const logEntries = (Array.isArray(history) ? history : []).map(h => {
+    const victim = (Array.isArray(alerts) ? alerts : []).find(a => a.id === h.victimId);
+    return {
+      ...h,
+      victimInfo: victim ? {
+        fullName: getFullName(victim),
+        age: victim.age,
+        sex: victim.sex,
+        medicalStatus: victim.medicalStatus
+      } : {
+        fullName: "Unknown Victim",
+        age: 0,
+        sex: "U",
+        medicalStatus: "None"
+      }
+    };
+  });
+
+  const filteredLogs = logEntries.filter((log) => {
     return (
-      fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      alert.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      alert.medicalStatus.toLowerCase().includes(searchTerm.toLowerCase())
+      log.victimInfo.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      log.victimId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (log.address || "").toLowerCase().includes(searchTerm.toLowerCase())
     );
   });
 
@@ -31,11 +49,34 @@ export const DataLog: React.FC<DataLogProps> = ({ alerts }) => {
     });
   };
 
+  const handleExport = () => {
+    const headers = ["Timestamp", "Device ID", "Name", "Age", "Sex", "Medical Status", "Address", "Latitude", "Longitude"];
+    const rows = filteredLogs.map(log => [
+      formatDate(log.timestamp),
+      log.victimId,
+      log.victimInfo.fullName,
+      log.victimInfo.age,
+      log.victimInfo.sex,
+      log.victimInfo.medicalStatus,
+      log.address || "Unknown",
+      log.latitude,
+      log.longitude
+    ]);
+
+    const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", `oMEfi_Mission_Log_${new Date().toISOString().split('T')[0]}.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: "easeOut" }}
+    <div 
       className="flex-1 flex flex-col gap-4 h-full min-w-0"
     >
       {/* Header section */}
@@ -49,14 +90,17 @@ export const DataLog: React.FC<DataLogProps> = ({ alerts }) => {
             <p className="text-xs text-slate-500">Historical records of all emergency signals received</p>
           </div>
           <span className="ml-2 text-[11px] bg-blue-100 text-blue-700 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-            {alerts.length} Records
+            {history.length} Records
           </span>
         </div>
         
         <div className="flex items-center gap-2">
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-slate-600 text-sm font-semibold hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm">
+          <button 
+            onClick={handleExport}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-xl text-slate-600 text-sm font-semibold hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm active:scale-95"
+          >
             <Download size={14} />
-            Export Data
+            Export CSV
           </button>
         </div>
       </div>
@@ -101,77 +145,61 @@ export const DataLog: React.FC<DataLogProps> = ({ alerts }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {filteredAlerts.length > 0 ? (
-                filteredAlerts.map((alert, index) => (
-                  <motion.tr 
-                    key={alert.uid} 
-                    initial={{ opacity: 0, x: -5 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: index * 0.03 }}
+              {filteredLogs.length > 0 ? (
+                filteredLogs.map((log, index) => (
+                  <tr 
+                    key={log.id} 
                     className="hover:bg-blue-50/30 transition-colors group cursor-default"
                   >
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center gap-2 text-slate-600 text-[13px]">
                         <Clock size={14} className="text-slate-400" />
-                        {formatDate(alert.timestamp)}
+                        {formatDate(log.timestamp)}
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold font-mono border border-slate-200 group-hover:bg-blue-100 group-hover:text-blue-700 group-hover:border-blue-200 transition-colors">
-                        {alert.id}
+                        {log.victimId}
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex flex-col">
-                        <span className="font-bold text-slate-800 text-[14px]">{getFullName(alert)}</span>
-                        <span className="text-[12px] text-slate-500 font-medium">{alert.age} yrs • {alert.sex === "M" ? "Male" : "Female"}</span>
+                        <span className="font-bold text-slate-800 text-[14px]">{log.victimInfo.fullName}</span>
+                        <span className="text-[12px] text-slate-500 font-medium">{log.victimInfo.age} yrs • {log.victimInfo.sex === "M" ? "Male" : "Female"}</span>
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      {isPriorityAlert(alert.medicalStatus) ? (
+                      {isPriorityAlert(log.victimInfo.medicalStatus) ? (
                         <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider shadow-sm ${
-                          alert.medicalStatus === "Senior" 
+                          log.victimInfo.medicalStatus === "Senior" 
                             ? "bg-amber-50 text-amber-600 border border-amber-100" 
                             : "bg-purple-50 text-purple-600 border border-purple-100"
                         }`}>
-                          {alert.medicalStatus === "Senior" ? "Senior Citizen" : "PWD"}
+                          {log.victimInfo.medicalStatus === "Senior" ? "Senior Citizen" : "PWD"}
                         </span>
                       ) : (
                         <span className="px-2.5 py-1 rounded-lg bg-slate-50 text-slate-400 text-[11px] font-bold uppercase tracking-wider border border-slate-100">
                           Standard
                         </span>
-                      )}
+                       )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex flex-col gap-0.5">
                         <div className="flex items-center gap-1.5 text-slate-700">
                           <MapPin size={14} className="text-blue-500 shrink-0" />
-                          <span className="text-[13px] font-semibold leading-tight">{alert.address || "Resolving Location..."}</span>
+                          <span className="text-[13px] font-semibold leading-tight">{log.address || "Resolving Location..."}</span>
                         </div>
-                        <span className="font-mono text-[11px] text-slate-400 ml-5">{alert.latitude.toFixed(5)}, {alert.longitude.toFixed(5)}</span>
+                        <span className="font-mono text-[11px] text-slate-400 ml-5">{log.latitude.toFixed(5)}, {log.longitude.toFixed(5)}</span>
                       </div>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       <div className="flex justify-start">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                          alert.status === "Active" 
-                            ? "bg-red-50 text-red-600 border border-red-100" 
-                            : alert.status === "Responding"
-                            ? "bg-yellow-50 text-yellow-700 border border-yellow-100"
-                            : "bg-green-50 text-green-700 border border-green-100"
-                        }`}>
-                          <span className={`w-2 h-2 rounded-full ${
-                            alert.status === "Active" 
-                              ? "bg-red-500 animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.5)]" 
-                              : alert.status === "Responding"
-                              ? "bg-yellow-500"
-                              : "bg-green-500"
-                          }`} />
-                          {alert.status}
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-50 text-blue-600 border border-blue-100">
+                          Logged
                         </span>
                       </div>
                     </td>
-                  </motion.tr>
+                  </tr>
                 ))
               ) : (
                 <tr>
@@ -188,6 +216,6 @@ export const DataLog: React.FC<DataLogProps> = ({ alerts }) => {
           </table>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 };

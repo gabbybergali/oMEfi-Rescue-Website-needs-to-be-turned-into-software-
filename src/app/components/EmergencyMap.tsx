@@ -73,11 +73,20 @@ export function EmergencyMap({ alerts, selectedAlertUid, onMarkerClick }: Emerge
     const map = mapRef.current;
     if (!map) return;
 
-    // Remove old markers
-    markersRef.current.forEach((marker) => marker.remove());
-    markersRef.current.clear();
+    // Track which markers are still valid
+    const currentUids = new Set(alerts.map(a => a.uid).filter((uid): uid is number => uid !== undefined));
+    
+    // Remove markers for alerts that no longer exist
+    markersRef.current.forEach((_, uid) => {
+      if (!currentUids.has(uid)) {
+        markersRef.current.get(uid)?.remove();
+        markersRef.current.delete(uid);
+      }
+    });
 
     alerts.forEach((alert, index) => {
+      if (!alert.uid) return;
+
       const isPriority = isPriorityAlert(alert.medicalStatus);
       const isSelected = alert.uid === selectedAlertUid;
       const isActive = alert.status === "Active";
@@ -85,38 +94,14 @@ export function EmergencyMap({ alerts, selectedAlertUid, onMarkerClick }: Emerge
       const priorityLabel = getPriorityLabel(alert.medicalStatus);
       const sexLabel = getSexLabel(alert.sex);
 
-      // Visual priority: Active ones are vibrant red, others are greyed out
       const markerColor = isActive ? "#EF4444" : "#94A3B8";
       const shadowColor = isActive ? "rgba(239,68,68,0.5)" : "rgba(148,163,184,0.3)";
       const bgGlow = isActive ? "rgba(239,68,68,0.2)" : "transparent";
 
       const markerHtml = `
-        <div style="
-          position: relative;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          opacity: ${isActive ? "1" : "0.7"};
-        ">
-          <div style="
-            width: ${isSelected || isActive ? "20px" : "14px"};
-            height: ${isSelected || isActive ? "20px" : "14px"};
-            border-radius: 50%;
-            background: ${markerColor};
-            border: ${isSelected || isActive ? "3px" : "2px"} solid white;
-            box-shadow: 0 2px 8px ${shadowColor};
-            transition: all 0.2s ease;
-          "></div>
-          ${isSelected || isActive ? `
-          <div style="
-            position: absolute;
-            width: 30px;
-            height: 30px;
-            border-radius: 50%;
-            background: ${bgGlow};
-            ${isActive ? 'animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;' : ''}
-          "></div>
-          ` : ""}
+        <div style="position: relative; display: flex; align-items: center; justify-content: center; opacity: ${isActive ? "1" : "0.7"};">
+          <div style="width: ${isSelected || isActive ? "20px" : "14px"}; height: ${isSelected || isActive ? "20px" : "14px"}; border-radius: 50%; background: ${markerColor}; border: ${isSelected || isActive ? "3px" : "2px"} solid white; box-shadow: 0 2px 8px ${shadowColor}; transition: all 0.2s ease;"></div>
+          ${isSelected || isActive ? `<div style="position: absolute; width: 30px; height: 30px; border-radius: 50%; background: ${bgGlow}; ${isActive ? 'animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;' : ''}"></div>` : ""}
         </div>
       `;
 
@@ -127,16 +112,12 @@ export function EmergencyMap({ alerts, selectedAlertUid, onMarkerClick }: Emerge
         iconAnchor: [isSelected || isActive ? 15 : 9, isSelected || isActive ? 15 : 9],
       });
 
-      // Layer newest (lowest index) on top. Active gets an extra 1000 to be super on top.
       const zIndex = (isActive ? 1000 : 0) + (alerts.length - index);
+      const latlng = L.latLng(alert.latitude, alert.longitude);
 
-      const marker = L.marker([alert.latitude, alert.longitude], { 
-        icon,
-        zIndexOffset: zIndex
-      })
-        .addTo(map)
-        .bindTooltip(
-          `<div style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; padding: 10px 12px; font-size: 11px;">
+      let marker = markersRef.current.get(alert.uid);
+
+      const tooltipContent = `<div style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; padding: 10px 12px; font-size: 11px;">
             <div style="font-weight: 600; color: #1F2937; font-size: 12px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
               <span>${fullName}</span>
               ${isPriority ? `<span style="background-color: #FEF2F2; color: #DC2626; font-size: 10px; font-weight: 500; padding: 3px 8px; border-radius: 20px; border: 1px solid #FECACA; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;">
@@ -150,22 +131,31 @@ export function EmergencyMap({ alerts, selectedAlertUid, onMarkerClick }: Emerge
             </div>
             <div style="color: #6B7280; line-height: 1.6;">
               <div>${alert.age}, ${sexLabel}</div>
-              <div style="color: #2563EB; font-family: monospace; margin-top: 4px; font-size: 10px; font-weight: 600;">${alert.latitude.toFixed(6)}, ${alert.longitude.toFixed(6)}</div>
-              <div style="color: #9CA3AF; margin-top: 4px; font-size: 10px;">${convertToDMS(alert.latitude, alert.longitude)}</div>
+              <div style="color: #1F2937; font-weight: 700; margin-top: 4px; font-size: 11px;">${alert.address || "Nabua Area"}</div>
+              <div style="color: #6B7280; font-family: monospace; font-size: 10px;">${alert.latitude.toFixed(6)}, ${alert.longitude.toFixed(6)}</div>
             </div>
-          </div>`,
-          {
-            direction: "top",
-            offset: [0, -10],
-            className: "leaflet-custom-tooltip",
-          }
-        );
+          </div>`;
 
-      marker.on("click", () => {
-        onMarkerClick(alert);
-      });
+      if (marker) {
+        // Update existing marker position and icon
+        marker.setLatLng(latlng);
+        marker.setIcon(icon);
+        marker.setZIndexOffset(zIndex);
+        marker.setTooltipContent(tooltipContent);
+      } else {
+        // Create new marker
+        marker = L.marker(latlng, { 
+          icon,
+          zIndexOffset: zIndex
+        })
+        .addTo(map)
+        .bindTooltip(tooltipContent, {
+          direction: "top",
+          offset: [0, -10],
+          className: "leaflet-custom-tooltip",
+        });
 
-      if (alert.uid) {
+        marker.on("click", () => onMarkerClick(alert));
         markersRef.current.set(alert.uid, marker);
       }
     });

@@ -14,20 +14,29 @@ export const users = pgTable('users', {
 });
 
 export const victims = pgTable('victims', {
-  uid: serial('uid').primaryKey(), // Internal unique ID for every alert
-  id: text('id').notNull(), // Device ID from protocol
+  uid: serial('uid').primaryKey(),
+  id: text('id').notNull().unique(), // Device ID is now UNIQUE for UPSERT logic
   firstName: text('first_name').notNull(),
   middleName: text('middle_name').notNull(),
   lastName: text('last_name').notNull(),
   age: integer('age').notNull(),
-  sex: text('sex').notNull(), // M or F
-  medicalStatus: text('medical_status').notNull(), // Senior, PWD, or None
+  sex: text('sex').notNull(),
+  medicalStatus: text('medical_status').notNull(),
   latitude: doublePrecision('latitude').notNull(),
   longitude: doublePrecision('longitude').notNull(),
-  address: text('address'), // Reverse geocoded location (e.g. Barangay Ubaliw, Polangui, Albay)
-  status: text('status').notNull().default('Active'), // Active, Responding, or Resolved
+  address: text('address'),
+  status: text('status').notNull().default('Active'),
   timestamp: timestamp('timestamp').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const victimHistory = pgTable('victim_history', {
+  id: serial('id').primaryKey(),
+  victimId: text('victim_id').notNull(), // Links to Device ID
+  latitude: doublePrecision('latitude').notNull(),
+  longitude: doublePrecision('longitude').notNull(),
+  address: text('address'),
+  timestamp: timestamp('timestamp').notNull(),
 });
 
 export type User = typeof users.$inferSelect;
@@ -35,3 +44,6 @@ export type NewUser = typeof users.$inferInsert;
 
 export type Victim = typeof victims.$inferSelect;
 export type NewVictim = typeof victims.$inferInsert;
+
+export type VictimHistory = typeof victimHistory.$inferSelect;
+export type NewVictimHistory = typeof victimHistory.$inferInsert;

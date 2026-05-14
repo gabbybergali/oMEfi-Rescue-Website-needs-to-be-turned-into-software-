@@ -25,7 +25,7 @@ const setupDbListener = async () => {
       if (msg.channel === 'victim_updates' && msg.payload) {
         try {
           const payload = JSON.parse(msg.payload);
-          console.log(`🔥 Real-time DB Sync: ${payload.first_name} ${payload.last_name}`);
+          console.log(`🔥 [DB SYNC] Real-time Alert: ${payload.first_name} ${payload.last_name} (${payload.id})`);
           
           // Re-map snake_case from Postgres to camelCase for the frontend
           const formatted = {
@@ -41,17 +41,14 @@ const setupDbListener = async () => {
             longitude: payload.longitude,
             address: payload.address,
             status: payload.status,
-            timestamp: payload.timestamp
+            timestamp: new Date(payload.timestamp)
           };
           
-          // Broadcast to all connected web platforms instantly
-          // Use 'io' which is available globally after initialization
           if (global.ioInstance) {
             global.ioInstance.emit('victim:created', formatted);
-            global.ioInstance.emit('emergency:alert', formatted);
           }
         } catch (e) {
-          console.error('Error parsing DB notification:', e);
+          console.error('❌ Error parsing DB notification:', e);
         }
       }
     });

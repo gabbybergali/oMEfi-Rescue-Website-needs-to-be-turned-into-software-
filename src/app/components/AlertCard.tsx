@@ -4,14 +4,18 @@ import { Alert, getFullName, isPriorityAlert, getPriorityLabel } from "../data/a
 interface AlertCardProps {
   alert: Alert;
   isSelected: boolean;
+  currentTime: Date;
   onClick: () => void;
   onViewDetails: () => void;
 }
 
-function formatTimeAgo(date: Date): string {
-  const diffMs = Date.now() - date.getTime();
+function formatTimeAgo(date: Date, now: Date): string {
+  const diffMs = now.getTime() - date.getTime();
   const diffMins = Math.floor(diffMs / 60000);
+  
+  // If the difference is negative or less than 1 min, it's "Just now"
   if (diffMins < 1) return "Just now";
+  
   if (diffMins < 60) return `${diffMins} min${diffMins > 1 ? "s" : ""} ago`;
   const diffHours = Math.floor(diffMins / 60);
   return `${diffHours} hr${diffHours > 1 ? "s" : ""} ago`;
@@ -21,7 +25,7 @@ function getSexLabel(sex: string): string {
   return sex === "M" ? "Male" : sex === "F" ? "Female" : sex;
 }
 
-export function AlertCard({ alert, isSelected, onClick, onViewDetails }: AlertCardProps) {
+export function AlertCard({ alert, isSelected, currentTime, onClick, onViewDetails }: AlertCardProps) {
   const isPriority = isPriorityAlert(alert.medicalStatus);
   const priorityLabel = getPriorityLabel(alert.medicalStatus);
   const fullName = getFullName(alert);
@@ -89,18 +93,23 @@ export function AlertCard({ alert, isSelected, onClick, onViewDetails }: AlertCa
             )}
           </div>
 
-          {/* Location (Address or coordinates) */}
+          {/* Location (Address and coordinates) */}
           <div className="flex items-start gap-1 text-slate-500 text-[13px] mb-1.5">
             <MapPin size={11} className="mt-0.5 shrink-0 text-slate-400" />
-            <span className={alert.address ? "text-[12px] font-medium text-slate-600 leading-tight" : "font-mono text-[12px]"}>
-              {alert.address || `${alert.latitude.toFixed(4)}, ${alert.longitude.toFixed(4)}`}
-            </span>
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[12px] font-bold text-slate-700 leading-tight">
+                {alert.address || "Fetching location..."}
+              </span>
+              <span className="text-[10px] font-mono text-slate-400 tracking-tighter">
+                {alert.latitude.toFixed(6)}, {alert.longitude.toFixed(6)}
+              </span>
+            </div>
           </div>
 
           {/* Time */}
           <div className="flex items-center gap-1 text-slate-400 text-[12px]">
             <Clock size={11} />
-            <span>{formatTimeAgo(alert.timestamp)}</span>
+            <span>{formatTimeAgo(alert.timestamp, currentTime)}</span>
           </div>
         </div>
 

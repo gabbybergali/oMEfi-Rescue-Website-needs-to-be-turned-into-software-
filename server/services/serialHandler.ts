@@ -1,8 +1,10 @@
 import { SerialPort } from 'serialport';
 import { ReadlineParser } from '@serialport/parser-readline';
 import { db } from '../db';
-import { victims } from '../db/schema';
+import { victims, victimHistory } from '../db/schema';
+import { eq, sql } from 'drizzle-orm';
 import { Server } from 'socket.io';
+import { OfflineGeocoder } from './offlineGeocoder';
 
 /**
  * NEW STRICTLY ORDERED SHORTHAND CHRONOLOGICAL FORMAT
@@ -41,6 +43,8 @@ export class SerialHandler {
   private alertCounter: number = 0;
   public isConnected: boolean = false;
   private inAlertBlock: boolean = false;
+  private humanBuffer: Partial<AlertPacket> = {};
+  private lastHumanPacketTime: number = 0;
 
   constructor(io: Server) {
     this.io = io;
@@ -130,36 +134,99 @@ export class SerialHandler {
     // RAW LOGGING: See everything that comes from the Arduino
     console.log(`[RAW SERIAL] -> ${line}`);
 
-    // Check for alert markers
-    if (line === '[ALERT_START]') {
-      console.log('[SERIAL] Alert block opened...');
+    // Check for alert markers (using .includes for better resilience)
+    if (line.includes('[ALERT_START]')) {
+      console.log('🔔 [SERIAL] Alert block OPENED');
       this.inAlertBlock = true;
       return;
     }
  
-    if (line === '[ALERT_END]') {
-      console.log('[SERIAL] Alert block closed');
+    if (line.includes('[ALERT_END]')) {
+      console.log('🔕 [SERIAL] Alert block CLOSED');
       this.inAlertBlock = false;
       return;
     }
  
+    // NEW: Smart Auto-Detection for Human-Readable Format (ID:, NAME:, etc.)
+    if (line.includes(':') && !line.includes('|')) {
+      this.handleHumanLine(line);
+      return;
+    }
+
     // Parse pipe-delimited packet data
-    // RELAXED: Only require at least 1 pipe to attempt parsing
     if ((this.inAlertBlock || line.includes('|'))) {
       try {
+        const fields = line.split('|');
+        // Ignore the [LINK] diagnostic line which only has 2 fields
+        if (fields.length < 5 && line.includes('|')) {
+          return; 
+        }
+
         const alertPacket = this.parseFlexiblePacket(line);
         if (alertPacket) {
-          console.log(`[SERIAL] Processing packet for ${alertPacket.firstName} ${alertPacket.lastName}`);
+          console.log(`🚀 [PARSED] Machine-Format Alert for: ${alertPacket.firstName} ${alertPacket.lastName}`);
           await this.processAlert(alertPacket);
         }
       } catch (error) {
-        console.error('[SERIAL] Parse error:', error instanceof Error ? error.message : String(error));
+        console.error('💥 [CRASH] Parser error:', error instanceof Error ? error.message : String(error));
       }
     }
 
     // Log summary lines from receiver
     if (line.startsWith('[') || line.startsWith('┌') || line.startsWith('│') || line.startsWith('┘') || line.startsWith('╚') || line.startsWith('╔')) {
       console.log('[SERIAL]', line);
+    }
+  }
+
+  private async handleHumanLine(line: string): Promise<void> {
+    const [key, ...valParts] = line.split(':');
+    if (valParts.length === 0) return;
+    
+    const val = valParts.join(':').trim();
+    const cleanKey = key.trim().toUpperCase();
+
+    // Reset buffer if it's been more than 5 seconds (new packet)
+    const now = Date.now();
+    if (now - this.lastHumanPacketTime > 5000) {
+      this.humanBuffer = {};
+    }
+    this.lastHumanPacketTime = now;
+
+    if (cleanKey === 'ID') this.humanBuffer.deviceID = val;
+    if (cleanKey === 'NAME') {
+      const names = val.split(' ');
+      this.humanBuffer.firstName = names[0] || 'Unknown';
+      this.humanBuffer.lastName = names[names.length - 1] || 'User';
+      this.humanBuffer.middleName = names.length > 2 ? names.slice(1, -1).join(' ') : '';
+    }
+    if (cleanKey === 'PROFILE') {
+      this.humanBuffer.age = parseInt(val) || 0;
+      this.humanBuffer.sex = val.includes('(M)') ? 'M' : val.includes('(F)') ? 'F' : 'U';
+    }
+    if (cleanKey === 'MEDICAL') this.humanBuffer.medicalStatus = val;
+    if (cleanKey === 'LAT') this.humanBuffer.latitude = parseFloat(val) || 0;
+    if (cleanKey === 'LON') this.humanBuffer.longitude = parseFloat(val) || 0;
+    if (cleanKey === 'TIME') this.humanBuffer.timestamp = val;
+
+    // Check if we have the absolute essentials to save a record
+    if (this.humanBuffer.deviceID && this.humanBuffer.firstName && this.humanBuffer.latitude && this.humanBuffer.longitude) {
+      console.log(`💡 [SMART] Assembled Alert for: ${this.humanBuffer.firstName} ${this.humanBuffer.lastName}`);
+      
+      const completePacket: AlertPacket = {
+        deviceID: this.humanBuffer.deviceID,
+        firstName: this.humanBuffer.firstName,
+        middleName: this.humanBuffer.middleName || '',
+        lastName: this.humanBuffer.lastName || 'User',
+        age: this.humanBuffer.age || 0,
+        sex: this.humanBuffer.sex || 'U',
+        medicalStatus: this.humanBuffer.medicalStatus || 'None',
+        latitude: Number(this.humanBuffer.latitude),
+        longitude: Number(this.humanBuffer.longitude),
+        timestamp: this.humanBuffer.timestamp || new Date().toISOString()
+      };
+      
+      await this.processAlert(completePacket);
+      this.humanBuffer = {}; // Clear to prevent double-saving
     }
   }
 
@@ -227,8 +294,8 @@ export class SerialHandler {
       const payloadString = JSON.stringify(payloadWithoutTime);
       const now = Date.now();
       
-      if (this.lastProcessedPayload === payloadString && (now - this.lastProcessedTime) < 5000) {
-        console.log(`[SERIAL] 🛡️ Ignored duplicate signal (Anti-Bounce active)`);
+      if (this.lastProcessedPayload === payloadString && (now - this.lastProcessedTime) < 1000) {
+        console.log(`🛡️ [DUPLICATE] Ignored identical signal for ${alertPacket.firstName} ${alertPacket.lastName} (Anti-Bounce active)`);
         return;
       }
       this.lastProcessedPayload = payloadString;
@@ -245,61 +312,129 @@ export class SerialHandler {
       console.log(`   📍 Location: ${alertPacket.latitude}, ${alertPacket.longitude}`);
       console.log(`   🕐 Time: ${alertPacket.timestamp}`);
 
-      // Use device ID directly as primary key
-      const victimId = alertPacket.deviceID;
-
-      // Parse timestamp with safety fallback
-      const rawTimestamp = new Date(alertPacket.timestamp);
-      const dbTimestamp = (isNaN(rawTimestamp.getTime())) ? new Date() : rawTimestamp;
- 
-      // Perform reverse geocoding
-      let address = `${alertPacket.latitude.toFixed(4)}, ${alertPacket.longitude.toFixed(4)}`;
-      try {
-        console.log(`   🌍 Geocoding location: ${alertPacket.latitude}, ${alertPacket.longitude}...`);
-        address = await this.getReverseGeocode(alertPacket.latitude, alertPacket.longitude);
-      } catch (geoError) {
-        console.warn('   ⚠️ Geocoding failed, using coordinates as address');
-      }
- 
-      // Insert: Always create a new record for every alert transmission
-      console.log(`[DB] Attempting to save alert for ${victimId}...`);
-      // Override hardware time with Server time for absolute accuracy
-      // The Arduino RTC might drift or fail to get a GPS lock indoors.
-      // Since this is real-time, the exact moment the server receives the packet is the correct time.
+      // 1. ALWAYS LOG TO HISTORY (The "Black Box" Log)
       const safeTimestamp = new Date();
+      const offlineLocation = OfflineGeocoder.getNearestPlace(alertPacket.latitude, alertPacket.longitude);
 
-      const newVictim = await db
-        .insert(victims)
-        .values({
-          id: victimId || "UNKNOWN-DEVICE",
+      console.log(`📜 [HISTORY] Archiving packet for ${alertPacket.deviceID}...`);
+      try {
+        const newHistory = await db.insert(victimHistory).values({
+          victimId: alertPacket.deviceID,
+          latitude: Number(alertPacket.latitude),
+          longitude: Number(alertPacket.longitude),
+          address: offlineLocation,
+          timestamp: safeTimestamp
+        }).returning();
+        
+        console.log(`✅ [HISTORY] Archive successful.`);
+        
+        // Broadcast the real DB history record
+        if (this.io) {
+          this.io.emit('history:created', newHistory[0]);
+          
+          // NEW: Authoritative Signal Count Broadcast
+          // Ask DB for the absolute total and send to all dashboards
+          try {
+            const countRes = await db.select({ count: sql<number>`count(*)` }).from(victimHistory);
+            this.io.emit('signal:received', { totalCount: Number(countRes[0].count) });
+          } catch (cErr) {
+            console.error('❌ [COUNT] Failed to sync count:', cErr);
+          }
+        }
+      } catch (histErr: any) {
+        console.error(`❌ [HISTORY] Failed to archive: ${histErr.message}`);
+      }
+
+      // 2. TACTICAL UPSERT: Update the "Active" record for the dashboard
+      console.log(`🔍 [UPSERT] Checking if Device ${alertPacket.deviceID} exists...`);
+      const existingVictim = await db.select().from(victims).where(eq(victims.id, alertPacket.deviceID)).limit(1);
+      
+      let finalUid: number;
+
+      if (existingVictim.length > 0) {
+        const v = existingVictim[0];
+        console.log(`🔄 [UPSERT] Match found (UID ${v.uid}). Updating Live State...`);
+        
+        try {
+          await db.update(victims)
+            .set({
+              latitude: Number(alertPacket.latitude),
+              longitude: Number(alertPacket.longitude),
+              address: offlineLocation,
+              timestamp: safeTimestamp,
+              status: "Active"
+            })
+            .where(eq(victims.uid, v.uid));
+          
+          finalUid = v.uid;
+          console.log(`✅ [UPDATE] ${fullName} updated successfully.`);
+        } catch (updErr: any) {
+          console.error(`❌ [UPDATE] Failed for UID ${v.uid}: ${updErr.message}`);
+          return;
+        }
+      } else {
+        // New Victim Entry
+        console.log(`🆕 [NEW] No match for ${alertPacket.deviceID}. Creating new record...`);
+        const payload = {
+          id: alertPacket.deviceID || "UNKNOWN-DEVICE",
           firstName: alertPacket.firstName || "Unknown",
           middleName: alertPacket.middleName || "",
           lastName: alertPacket.lastName || "User",
-          age: parseInt(String(alertPacket.age)) || 0,
+          age: Number(alertPacket.age) || 0,
           sex: alertPacket.sex || "U",
           medicalStatus: alertPacket.medicalStatus || "None",
-          latitude: parseFloat(String(alertPacket.latitude)) || 0,
-          longitude: parseFloat(String(alertPacket.longitude)) || 0,
-          address: address,
+          latitude: Number(alertPacket.latitude) || 0,
+          longitude: Number(alertPacket.longitude) || 0,
+          address: offlineLocation,
           status: "Active",
           timestamp: safeTimestamp
-        })
-        .returning();
- 
-      if (newVictim && newVictim.length > 0) {
-        console.log(`✅ DATABASE SUCCESS: Alert saved with UID ${newVictim[0].uid}`);
+        };
+
+        try {
+          const newVictim = await db.insert(victims).values(payload).returning();
+          finalUid = newVictim[0].uid;
+          console.log(`✅ [NEW] ${fullName} saved with UID ${finalUid}`);
+        } catch (insErr: any) {
+          console.error(`❌ [INSERT] Failed for ${alertPacket.deviceID}: ${insErr.message}`);
+          console.error(`   HINT: This usually means the ID is already in the database but the search didn't find it.`);
+          return;
+        }
       }
 
-      // Emit Socket.io events matching frontend expectations
-      if (this.io) {
-        // Since it's a new alert, we treat it as a 'created' event
-        this.io.emit('victim:created', newVictim[0]);
-        
-        // Also emit the legacy event
-        this.io.emit('emergency:alert', newVictim[0]);
+      // 3. BACKGROUND GEOCODING (Optional high-res detail)
+      this.runBackgroundGeocoding(finalUid, alertPacket.latitude, alertPacket.longitude);
+      console.log(`✅ [SERIAL] Data pipeline complete for ${fullName}.`);
+    } catch (error: any) {
+      console.error('❌ CRITICAL HANDLER ERROR:', error.message);
+    }
+  }
+
+  private async runBackgroundGeocoding(uid: number, lat: number, lon: number) {
+    try {
+      // 🛡️ ADDRESS LOCK CHECK: 
+      // Fetch current address to see if it was set by our precise offline geocoder
+      const existing = await db.select().from(victims).where(eq(victims.uid, uid)).limit(1);
+      const currentAddress = existing[0]?.address || "";
+      
+      // If address contains "San Isidro" or "CSPC", it is LOCKED. Do not let Nominatim overwrite it.
+      const isLocked = currentAddress.includes("San Isidro") || currentAddress.includes("CSPC");
+      
+      if (isLocked) {
+        console.log(`   🛡️ Address LOCK: Preserving precise offline location for UID ${uid}.`);
+        return;
       }
-    } catch (error) {
-      console.error('❌ Failed to process alert:', error);
+
+      console.log(`   🌍 Geocoding location in background...`);
+      const address = await this.getReverseGeocode(lat, lon);
+      
+      if (address) {
+        await db.update(victims)
+          .set({ address: address })
+          .where(eq(victims.uid, uid));
+        console.log(`   🏠 Address updated for UID ${uid}: ${address}`);
+      }
+    } catch (geoError) {
+      // Quiet fail for background tasks
     }
   }
 

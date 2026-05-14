@@ -1,21 +1,24 @@
 import { useState, useMemo, useEffect } from "react";
-import { AlertTriangle, Bell, Radio, Search, SlidersHorizontal, ChevronDown, LayoutDashboard, Map, FileText } from "lucide-react";
+import { AlertTriangle, Bell, Radio, Search, SlidersHorizontal, ChevronDown, LayoutDashboard, Map, FileText, Database } from "lucide-react";
 import { io } from "socket.io-client";
-import { Alert, getFullName, isPriorityAlert } from "./data/alerts";
+import { Alert, HistoryRecord, getFullName, isPriorityAlert } from "./data/alerts";
 import { AlertCard } from "./components/AlertCard";
 import { AlertDetailModal } from "./components/AlertDetailModal";
 import { EmergencyMap } from "./components/EmergencyMap";
 import { DataLog } from "./components/DataLog";
+import { LiveDbStudio } from "./components/LiveDbStudio";
 
 const SOCKET_SERVER = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
   ? "http://127.0.0.1:3000" 
   : `http://${window.location.hostname}:3000`;
 
 type FilterStatus = "All" | "Priority" | "Standard";
-type View = "dashboard" | "datalog";
+type View = "dashboard" | "datalog" | "dbstudio";
 
 export default function App() {
   const [dbAlerts, setDbAlerts] = useState<Alert[]>([]);
+  const [history, setHistory] = useState<HistoryRecord[]>([]);
+  const [totalSignals, setTotalSignals] = useState(0);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
   const [detailAlert, setDetailAlert] = useState<Alert | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -25,59 +28,83 @@ export default function App() {
   const [cacheProgress, setCacheProgress] = useState({ percentage: 0, status: "" });
   const [isCached, setIsCached] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [activeView, setActiveView] = useState<View>("dashboard");
   const [serialStatus, setSerialStatus] = useState({ isConnected: false, port: "" });
 
-
   // Fetch initial data and setup socket
+  const fetchAlerts = async (showLoading = false) => {
+    if (showLoading && !hasLoadedOnce) setIsLoading(true);
+    try {
+      const response = await fetch(`${SOCKET_SERVER}/victims`);
+      const data = await response.json();
+      
+      const formattedData = data.map((item: any) => ({
+        ...item,
+        timestamp: new Date(item.timestamp)
+      }));
+      
+      setDbAlerts(formattedData);
+      
+      // Fetch History
+      const histResponse = await fetch(`${SOCKET_SERVER}/victims/history`);
+      const histData = await histResponse.json();
+      setHistory(histData.map((h: any) => ({ ...h, timestamp: new Date(h.timestamp) })));
+      
+      // Fetch Total Count
+      const countResp = await fetch(`${SOCKET_SERVER}/victims/count`);
+      const countData = await countResp.json();
+      setTotalSignals(countData.count || 0);
+      
+      setLastDataUpdate(new Date());
+      setHasLoadedOnce(true);
+    } catch (error) {
+      console.error("Failed to fetch victims:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Initial mount
   useEffect(() => {
-    const fetchAlerts = async () => {
-      try {
-        const response = await fetch(`${SOCKET_SERVER}/victims`);
-        const data = await response.json();
-        
-        // Convert date strings back to Date objects
-        const formattedData = data.map((item: any) => ({
-          ...item,
-          timestamp: new Date(item.timestamp)
-        }));
-        
-        setDbAlerts(formattedData);
-        setLastDataUpdate(new Date());
-      } catch (error) {
-        console.error("Failed to fetch victims:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchAlerts();
+    fetchAlerts(true);
 
     const socket = io(SOCKET_SERVER);
     
     const playNotificationSound = () => {
-      // Short, professional notification chime
       const audio = new Audio("https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3");
       audio.volume = 0.5;
-      audio.play().catch(() => {
-        // Fallback for browsers that block auto-play until first interaction
-        console.log("Audio notification ready (will play after user interacts with page)");
-      });
+      audio.play().catch(() => {});
     };
 
-    socket.on("victim:created", (newVictim: any) => {
-      const formatted = { ...newVictim, timestamp: new Date(newVictim.timestamp) };
+    socket.on("victim:created", (formatted: any) => {
       setDbAlerts((prev) => {
-        // STRICT MODE FIX: Ensure we never add the exact same database row twice
-        if (prev.some(alert => alert.uid === formatted.uid)) {
-          return prev;
+        const exists = prev.some(alert => alert.uid === formatted.uid);
+        if (exists) {
+          return prev.map(alert => alert.uid === formatted.uid ? formatted : alert);
         }
         return [formatted, ...prev];
       });
+
       setLastDataUpdate(new Date());
       playNotificationSound();
-      
-      // Auto-focus on new alerts if in dashboard view
       setSelectedAlert(formatted);
+    });
+
+    socket.on("history:created", (newRecord: any) => {
+      const formattedRecord = {
+        ...newRecord,
+        timestamp: new Date(newRecord.timestamp)
+      };
+      
+      setHistory(prev => [formattedRecord, ...prev]);
+      setLastDataUpdate(new Date());
+    });
+
+    socket.on("signal:received", (data: any) => {
+      if (data && typeof data.totalCount === 'number') {
+        setTotalSignals(data.totalCount);
+      }
     });
 
     socket.on("serial:connected", (data: any) => {
@@ -179,15 +206,15 @@ export default function App() {
   }, [dbAlerts, searchQuery, filterStatus]);
 
   const priorityCount = dbAlerts.filter((a) => isPriorityAlert(a.medicalStatus)).length;
-  const totalCount = dbAlerts.length;
+  const totalSignalsCount = totalSignals;
   const activeCount = dbAlerts.filter((a) => a.status === "Active").length;
   const respondingCount = dbAlerts.filter((a) => a.status === "Responding").length;
 
-  if (isLoading) {
+  if (isLoading && dbAlerts.length === 0) {
     return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-blue-50">
+      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#EFF6FF]">
         <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-blue-600 font-medium animate-pulse">Connecting to Command Center...</p>
+        <p className="text-blue-600 font-bold animate-pulse">Initializing Command Center...</p>
       </div>
     );
   }
@@ -240,13 +267,28 @@ export default function App() {
               <FileText size={13} />
               Data Log
             </button>
+            <button 
+              onClick={() => setActiveView("dbstudio")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
+                activeView === "dbstudio" ? "bg-blue-50 text-blue-600" : "text-slate-500 hover:bg-slate-50"
+              }`}
+            >
+              <Database size={13} />
+              Live DB Studio
+            </button>
           </nav>
 
           {/* Right side */}
           <div className="flex items-center gap-3">
+            {/* Total Signals Count */}
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Signals:</span>
+              <span className="text-xs text-slate-600 font-bold">{totalSignalsCount}</span>
+            </div>
+
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 border border-red-100">
               <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-              <span className="text-xs text-red-600 font-semibold">{priorityCount} Alerts</span>
+              <span className="text-xs text-red-600 font-semibold">{activeCount} Alerts</span>
             </div>
             
             {/* Serial Status Badge */}
@@ -274,7 +316,7 @@ export default function App() {
       {/* Stats bar */}
       <div className="bg-white border-b border-slate-100">
         <div className="max-w-[1600px] mx-auto px-5 py-3 flex items-center gap-6">
-          <StatBadge label="Total Alerts" value={dbAlerts.length} color="slate" />
+          <StatBadge label="Total Signals" value={totalSignalsCount} color="slate" />
           <div className="w-px h-4 bg-slate-200" />
           <StatBadge label="Active" value={activeCount} color="red" />
           <div className="w-px h-4 bg-slate-200" />
@@ -359,6 +401,7 @@ export default function App() {
                     <AlertCard
                       key={alert.uid || alert.id}
                       alert={alert}
+                      currentTime={currentTime}
                       isSelected={selectedAlert?.uid === alert.uid}
                       onClick={() => setSelectedAlert(alert)}
                       onViewDetails={() => setDetailAlert(alert)}
@@ -405,8 +448,10 @@ export default function App() {
               </div>
             </div>
           </>
+        ) : activeView === "datalog" ? (
+          <DataLog alerts={dbAlerts} history={history} />
         ) : (
-          <DataLog alerts={dbAlerts} />
+          <LiveDbStudio alerts={dbAlerts} onRefresh={fetchAlerts} />
         )}
       </main>
 

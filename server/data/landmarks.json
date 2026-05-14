@@ -1,0 +1,104 @@
+[
+  {
+    "name": "Nabua Municipal Hall",
+    "lat": 13.4063,
+    "lon": 123.3735,
+    "category": "Government"
+  },
+  {
+    "name": "Camarines Sur Polytechnic Colleges (CSPC)",
+    "lat": 13.4059,
+    "lon": 123.3758,
+    "category": "Education"
+  },
+  {
+    "name": "Holy Cross Parish Church",
+    "lat": 13.4075,
+    "lon": 123.3727,
+    "category": "Religious"
+  },
+  {
+    "name": "Nabua Public Market",
+    "lat": 13.4079,
+    "lon": 123.3732,
+    "category": "Commercial"
+  },
+  {
+    "name": "San Roque Barangay Hall",
+    "lat": 13.4055,
+    "lon": 123.3701,
+    "category": "Barangay"
+  },
+  {
+    "name": "San Francisco Barangay Hall",
+    "lat": 13.4084,
+    "lon": 123.3757,
+    "category": "Barangay"
+  },
+  {
+    "name": "San Jose Barangay Hall",
+    "lat": 13.4060,
+    "lon": 123.3918,
+    "category": "Barangay"
+  },
+  {
+    "name": "Santo Domingo Barangay Hall",
+    "lat": 13.4055,
+    "lon": 123.3273,
+    "category": "Barangay"
+  },
+  {
+    "name": "Topas Proper Barangay Hall",
+    "lat": 13.4042,
+    "lon": 123.3145,
+    "category": "Barangay"
+  },
+  {
+    "name": "San Esteban Barangay Hall",
+    "lat": 13.4022,
+    "lon": 123.3715,
+    "category": "Barangay"
+  },
+  {
+    "name": "San Isidro Inapatan Barangay Hall",
+    "lat": 13.3827,
+    "lon": 123.3346,
+    "category": "Barangay"
+  },
+  {
+    "name": "San Isidro Elementary School",
+    "lat": 13.3829,
+    "lon": 123.3345,
+    "category": "Education"
+  },
+  {
+    "name": "San Isidro Inapatan Chapel",
+    "lat": 13.3825,
+    "lon": 123.3340,
+    "category": "Religious"
+  },
+  {
+    "name": "San Isidro Poblacion Barangay Hall",
+    "lat": 13.4072,
+    "lon": 123.3744,
+    "category": "Barangay"
+  },
+  {
+    "name": "San Isidro Day Care Center",
+    "lat": 13.4075,
+    "lon": 123.3740,
+    "category": "Education"
+  },
+  {
+    "name": "Angustia Barangay Hall",
+    "lat": 13.4121,
+    "lon": 123.3745,
+    "category": "Barangay"
+  },
+  {
+    "name": "Malawag Barangay Hall",
+    "lat": 13.3985,
+    "lon": 123.3421,
+    "category": "Barangay"
+  }
+]

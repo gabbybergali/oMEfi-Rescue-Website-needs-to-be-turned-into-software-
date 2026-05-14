@@ -6,20 +6,29 @@
 export type MedicalStatus = "Senior" | "PWD" | "None";
 
 export interface Alert {
-  uid?: number; // Internal unique ID
-  id: string; // Device ID
+  uid?: number;
+  id: string;
   firstName: string;
   middleName: string;
   lastName: string;
   age: number;
-  sex: "M" | "F"; // M or F
-  medicalStatus: MedicalStatus; // Senior, PWD, or None
+  sex: "M" | "F";
+  medicalStatus: MedicalStatus;
   latitude: number;
   longitude: number;
   address?: string;
   status: "Active" | "Responding" | "Resolved";
   timestamp: Date;
   createdAt?: Date;
+}
+
+export interface HistoryRecord {
+  id: number;
+  victimId: string;
+  latitude: number;
+  longitude: number;
+  address?: string;
+  timestamp: Date;
 }
 
 // Helper to generate display name

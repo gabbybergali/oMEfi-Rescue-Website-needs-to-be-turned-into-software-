@@ -5,7 +5,7 @@ import { SerialPort } from 'serialport';
 
 async function runChecks() {
   console.log('--- SYSTEM CHECK START ---');
-  
+
   // 1. DB Connection
   try {
     await db.execute(sql`SELECT 1`);
@@ -19,7 +19,7 @@ async function runChecks() {
     const res = await db.select().from(victims);
     console.log('📊 Victim Count:', res.length);
     if (res.length > 0) {
-      console.log('📝 Latest Victim ID:', res[res.length-1].id);
+      console.log('📝 Latest Victim ID:', res[res.length - 1].id);
     }
   } catch (e: any) {
     console.log('❌ Table Check: FAILED', e.message);

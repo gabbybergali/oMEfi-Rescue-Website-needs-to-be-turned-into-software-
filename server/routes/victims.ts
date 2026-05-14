@@ -1,9 +1,43 @@
 import { Router } from 'express';
 import { db } from '../db';
-import { victims } from '../db/schema';
-import { eq } from 'drizzle-orm';
+import { victims, victimHistory } from '../db/schema';
+import { eq, desc, sql } from 'drizzle-orm';
 
 const router = Router();
+
+// GET total signal count
+router.get('/count', async (req, res) => {
+  try {
+    const result = await db.select({ count: sql<number>`count(*)` }).from(victimHistory);
+    res.json({ count: Number(result[0].count) });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch count' });
+  }
+});
+
+// GET all movement history
+router.get('/history', async (req, res) => {
+  try {
+    const history = await db.select().from(victimHistory).orderBy(desc(victimHistory.timestamp)).limit(100);
+    res.json(history);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch history' });
+  }
+});
+
+// GET history for a specific victim
+router.get('/history/:deviceId', async (req, res) => {
+  try {
+    const deviceId = req.params.deviceId;
+    const history = await db.select()
+      .from(victimHistory)
+      .where(eq(victimHistory.victimId, deviceId))
+      .orderBy(desc(victimHistory.timestamp));
+    res.json(history);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch victim history' });
+  }
+});
 
 // GET all victims
 router.get('/', async (req, res) => {
